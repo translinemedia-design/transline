@@ -159,6 +159,9 @@ nav.tabs button{font-size:12px}
 .oca .btns{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .oca .btns button{min-height:44px;padding:0 14px;border-radius:10px;font:inherit;font-weight:600;border:1.5px solid #7C3AED;background:#7C3AED;color:#fff;cursor:pointer}
 .oca .btns button.sec{background:#fff;color:#7C3AED}
+.aviso-oca{background:#F3EEFE;border:1.5px solid #C4B5FD;color:#4C2A85;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:15px}
+.aviso-oca button{margin-top:8px;min-height:42px;padding:0 14px;border-radius:10px;border:1.5px solid #7C3AED;background:#7C3AED;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.vmodal .oca{margin:8px 0 0}
 .vmodal-fondo{position:fixed;inset:0;z-index:90;background:rgba(10,20,35,.55);display:flex;align-items:center;justify-content:center;padding:16px}
 .vmodal{background:#fff;border-radius:16px;padding:20px;width:100%;max-width:440px}
 .vmodal h2{margin:0 0 8px;font-size:19px}
@@ -200,6 +203,7 @@ nav.tabs button{font-size:12px}
 
     <!-- REGISTRAR -->
     <section id="v-registrar">
+      <div class="aviso-oca oculto" id="aviso-oca"></div>
       <div class="aviso info borrador oculto" id="borrador-aviso">
         <span id="borrador-txt">Tienes un registro sin terminar.</span>
         <span class="btns"><button type="button" id="borrador-continuar">Continuar</button><button type="button" class="sec" id="borrador-descartar">Descartar</button></span>
@@ -354,6 +358,7 @@ nav.tabs button{font-size:12px}
       <div class="bloque">
         <h2 id="c-titulo"></h2>
         <dl class="datos" id="c-datos"></dl>
+        <button class="btn sec oculto" type="button" id="c-corregir" style="margin-top:10px">✏️ Corregir datos</button>
       </div>
       <div class="bloque" id="c-actualizar">
         <h2>Actualizar</h2>
@@ -538,6 +543,7 @@ function mostrar(vista, titulo) {
   document.querySelectorAll('nav.tabs button').forEach((b) => {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
+  if (vista === 'registrar') { pintarAvisoOCA(); if (DESP_API && puede('almacen') && !ocaLista.length) cargarOCA(true); }
   window.scrollTo(0, 0);
 }
 
@@ -803,6 +809,23 @@ $('#form').addEventListener('submit', async (e) => {
     cambioAnticipado: valorChips('cambioAnticipado') === 'Sí',
     fechaReemplazo: f.fechaReemplazo.value, guiaReemplazo: f.guiaReemplazo.value.trim(), serieReemplazo: f.serieReemplazo.value.trim()
   };
+  if (!ocaEnCurso && DESP_API && ocaLista.length) {
+    const m = buscarOCAParecida(d);
+    if (m) {
+      const r = await ventana('<h2>Se encontró un cambio anticipado parecido</h2><p>¿Este registro es el equipo con falla de esta OCA? Si lo es, se enlazan y no pierdes nada de lo que ya llenaste.</p>' +
+        '<div class="oca"><div class="cod">' + esc(m.codigo) + (m.caso ? ' · ' + esc(m.caso) : '') + '</div><div class="meta">' + esc(m.cliente) + (m.telefono ? ' · ' + esc(m.telefono) : '') + ' · Vendedor: ' + esc(m.vendedor) + ' · Salió el ' + esc(m.salio) + '</div>' +
+        '<div class="dev">↩️ Debe devolver: <b>' + (m.devolver ? m.devolver.q + ' × ' + esc(m.devolver.modelo) : '—') + '</b></div></div>', 'Sí, es esta: enlazar', 'No, seguir con mi registro');
+      if (r.ok) {
+        ocaEnCurso = m.codigo;
+        const p = String(m.salio || '').split('/');
+        d.cambioAnticipado = true; d.guiaReemplazo = m.codigo; if (p.length === 3) d.fechaReemplazo = p[2] + '-' + p[1] + '-' + p[0];
+      } else {
+        ocaDescartadas.add(m.codigo);
+        mensaje('info', 'Sigue con tu registro. Cuando termines, vuelve a tocar el botón para guardarlo.');
+        return;
+      }
+    }
+  }
   const faltan = [];
   if (!d.tipo) faltan.push('tipo de caso');
   if (!d.cliente) faltan.push('cliente');
@@ -1180,6 +1203,7 @@ async function abrirCaso(id) {
 function pintarCaso(c) {
   casoActual = c;
   mostrar('caso', 'Caso ' + c.id);
+  camposPermitidos().then((l) => $('#c-corregir').classList.toggle('oculto', !l.length));
   $('#c-titulo').textContent = c.cliente || c.id;
   const filas = [
     ['Modelo', c.modelo], ['Tipo', c.tipo], ['Cantidad', c.cantidad], ['Bultos', c.bultos], ['Serie / lote', c.serie],
@@ -1194,7 +1218,7 @@ function pintarCaso(c) {
   if (c.fechaRecepcion) filas.push(['Fecha de recepción', c.fechaRecepcion]);
   if (c.agencia) filas.push(['Agencia', c.agencia + (c.guiaAgencia ? ' · guía ' + c.guiaAgencia : '')]);
   if (c.llegadaDesde) filas.push(['Llegada estimada', c.llegadaDesde === c.llegadaHasta ? c.llegadaDesde : c.llegadaDesde + ' al ' + c.llegadaHasta]);
-  if (c.cambioAnticipado !== 'Sí' && /^OC-/.test(String(c.guiaReemplazo || ''))) {
+  if (c.cambioAnticipado !== 'Sí' && /^O[CG]-/.test(String(c.guiaReemplazo || ''))) {
     filas.unshift(['Equipo enviado al cliente', c.guiaReemplazo + (c.fechaReemplazo ? ' · salió ' + c.fechaReemplazo : '')]);
   }
   if (c.cambioAnticipado === 'Sí') {
@@ -1352,6 +1376,8 @@ $('#btn-prueba').addEventListener('click', () => {
 /* ---------- OCA y OC (conexión con Despachos) ---------- */
 const DESP_API = (window.TL_CONFIG && window.TL_CONFIG.DESPACHOS_API_URL) || '';
 let ocaEnCurso = '';
+let ocaLista = [];
+const ocaDescartadas = new Set();
 async function despachosApi(body) {
   const r = await fetch(DESP_API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ pin: SESION.pin }, body)) });
   const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error'); return j;
@@ -1369,6 +1395,7 @@ async function cargarOCA(soloBadge) {
   try {
     const r = await fetch(DESP_API + '?action=ocaPendientes&pin=' + encodeURIComponent(SESION.pin)); const j = await r.json();
     const l = j.ok ? j.data : [];
+    ocaLista = l; pintarAvisoOCA();
     const b = $('#badge-oca'); b.textContent = l.length; b.classList.toggle('oculto', !l.length);
     if (soloBadge) return;
     const el = $('#lista-pendreg');
@@ -1395,6 +1422,31 @@ async function cargarOCA(soloBadge) {
     });
   } catch (err) { if (!soloBadge) $('#lista-pendreg').innerHTML = '<div class="aviso">No se pudo consultar Despachos. Revisa el internet.</div>'; }
 }
+function pintarAvisoOCA() {
+  const a = $('#aviso-oca'); if (!a) return;
+  const n = ocaLista.length;
+  a.classList.toggle('oculto', !n || !!ocaEnCurso || !DESP_API);
+  if (!n) return;
+  a.innerHTML = '🔁 <b>¿Este registro es de un cambio anticipado?</b> Hay ' + n + ' OCA esperando su equipo con falla. Si es uno de ellos, ábrelo desde la lista y el formulario se llena solo: no tendrás que escribir todo.<br><button type="button">Ver cambios pendientes</button>';
+  a.querySelector('button').onclick = () => { mostrar('pendreg', 'Cambios pendientes de registro'); cargarOCA(); };
+}
+/** Busca una OCA pendiente parecida al registro: mismo teléfono, o nombre parecido y mismo modelo. */
+function buscarOCAParecida(d) {
+  const tokens = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/[^A-Z0-9]+/).filter((x) => x.length >= 3);
+  const tel = (t) => String(t || '').replace(/\D/g, '').slice(-9);
+  const nd = tokens(d.cliente), td = tel(d.telefono), modelos = d.equipos.map((x) => String(x.modelo || '').toUpperCase());
+  let mejor = null, puntos = 0;
+  ocaLista.forEach((o) => {
+    if (ocaDescartadas.has(o.codigo)) return;
+    let p = 0;
+    if (td.length === 9 && td === tel(o.telefono)) p += 3;
+    const no = tokens(o.cliente), comunes = nd.filter((x) => no.indexOf(x) >= 0).length;
+    if (comunes >= 2 || (comunes === 1 && Math.min(nd.length, no.length) === 1)) p += 2;
+    if (o.devolver && modelos.indexOf(String(o.devolver.modelo || '').toUpperCase()) >= 0) p += 2;
+    if (p >= 3 && p > puntos) { mejor = o; puntos = p; }
+  });
+  return mejor;
+}
 function registrarDesdeOCA(o) {
   mostrar('registrar', 'Registrar cambio · ' + o.codigo);
   const p = String(o.salio || '').split('/');
@@ -1407,19 +1459,54 @@ function registrarDesdeOCA(o) {
   mensaje('info', 'Formulario lleno con los datos de ' + o.codigo + '. Revisa el modelo, los accesorios y la falla, y guarda.');
 }
 async function ofrecerOC(c) {
-  const r = await ventana('<h2>¿Hay que enviar un equipo al cliente?</h2><p>Si el caso ' + esc(c.id) + ' se resolvió con un reemplazo o el mismo equipo reparado, se crea una orden de cambio (OC) que aparecerá en Alistar pedidos.</p>', 'Sí, enviar', 'No');
+  const r = await ventana('<h2>¿Hay que enviar un equipo al cliente?</h2><p>Si el caso ' + esc(c.id) + ' se resolvió con un reemplazo o el mismo equipo reparado, se crea una orden de garantía (OG) que aparecerá en Alistar pedidos.</p>', 'Sí, enviar', 'No');
   if (!r.ok) return;
   const modelos = (LISTAS.modelos || []).slice(); if (c.modelo && modelos.indexOf(c.modelo) < 0) modelos.unshift(c.modelo);
   const r2 = await ventana('<h2>¿Qué sale para ' + esc(c.cliente || 'el cliente') + '?</h2>' +
     '<label>Equipo</label><select data-k="modelo">' + modelos.map((m) => '<option' + (m === c.modelo ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select>' +
     '<label>Cantidad</label><input data-k="q" type="tel" inputmode="numeric" value="' + esc(c.cantidad || 1) + '">' +
-    '<label>Nota para el almacén (opcional)</label><input data-k="nota" type="text" placeholder="Ej.: es el mismo equipo reparado">', 'Crear orden de cambio', 'Cancelar');
+    '<label>Nota para el almacén (opcional)</label><input data-k="nota" type="text" placeholder="Ej.: es el mismo equipo reparado">', 'Crear orden de garantía', 'Cancelar');
   if (!r2.ok) return;
   try {
     const j = await despachosApi({ action: 'crearOC', caso: c.id, cliente: c.cliente, telefono: c.telefono, vendedor: c.vendedor,
       productos: [{ p: r2.datos.modelo, q: r2.datos.q }], nota: r2.datos.nota, idc: 'oc-' + c.id + '-' + Date.now() });
-    mensaje('ok', (j.repetida ? 'Ya existía la orden de cambio ' : 'Se creó la orden de cambio ') + j.orden.codigo + '. El vendedor ' + (c.vendedor || '') + ' completará los datos de envío y aparecerá en Alistar pedidos.');
-  } catch (err) { mensaje('error', 'No se pudo crear la orden de cambio: ' + err.message); }
+    mensaje('ok', (j.repetida ? 'Ya existía la orden de garantía ' : 'Se creó la orden de garantía ') + j.orden.codigo + '. El vendedor ' + (c.vendedor || '') + ' completará los datos de envío y aparecerá en Alistar pedidos.');
+  } catch (err) { mensaje('error', 'No se pudo crear la orden de garantía: ' + err.message); }
+}
+
+/* ---------- corrección de datos de un caso (cada rol corrige lo suyo) ---------- */
+document.addEventListener('click', (e) => { if (e.target && e.target.id === 'c-corregir') corregirCaso(); });
+const CAMPOS_CORR = {
+  cliente: ['Cliente', 'text'], telefono: ['Teléfono', 'tel'], comprobante: ['Comprobante de compra', 'text'], fechaCompra: ['Fecha de compra', 'date'],
+  agencia: ['Agencia', 'text'], guiaAgencia: ['Guía de la agencia', 'text'], fechaEnvio: ['Fecha de envío', 'date'],
+  bultos: ['Bultos', 'num'], recibidoPor: ['Recibido por', 'text'], comoLlego: ['Cómo llegó', 'text'], estadoLlegada: ['Estado de llegada', 'text'],
+  accesorios: ['Accesorios', 'text'], ubicacion: ['Ubicación', 'text'], faltantes: ['Faltantes', 'text'], serie: ['N° de serie', 'text'],
+  vendedor: ['Vendedor', 'text'], modelo: ['Modelo', 'modelo'], cantidad: ['Cantidad', 'num'], tipo: ['Tipo de caso', 'tipo'] };
+let camposMios = null;
+async function camposPermitidos() { if (!camposMios) { try { camposMios = await run('camposCorregibles'); } catch (e) { camposMios = []; } } return camposMios; }
+function aISO(t) { const p = String(t || '').split('/'); return p.length === 3 ? p[2].slice(0, 4) + '-' + p[1].padStart(2, '0') + '-' + p[0].padStart(2, '0') : ''; }
+async function corregirCaso() {
+  const c = casoActual; if (!c) return;
+  const campos = await camposPermitidos();
+  if (!campos.length) { mensaje('error', 'Tu usuario no puede corregir datos de este caso.'); return; }
+  const campo = (k) => {
+    const [nombre, tipo] = CAMPOS_CORR[k], val = c[k] == null ? '' : String(c[k]);
+    let input;
+    if (tipo === 'modelo') input = '<select data-k="' + k + '">' + (LISTAS.modelos || []).concat(LISTAS.modelos.indexOf(val) < 0 && val ? [val] : []).map((m) => '<option' + (m === val ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select>';
+    else if (tipo === 'tipo') input = '<select data-k="' + k + '">' + LISTAS.tipos.map((m) => '<option' + (m === val ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select>';
+    else input = '<input data-k="' + k + '" type="' + (tipo === 'date' ? 'date' : (tipo === 'num' ? 'tel' : 'text')) + '"' + (tipo === 'num' ? ' inputmode="numeric"' : '') + ' value="' + esc(tipo === 'date' ? aISO(val) : val) + '">';
+    return '<label>' + esc(nombre) + '</label>' + input;
+  };
+  const r = await ventana('<h2>Corregir ' + esc(c.id) + '</h2><p>Solo aparecen los datos que tu usuario puede corregir. Cada cambio queda registrado con tu nombre.</p>' +
+    '<div style="max-height:46vh;overflow:auto;padding-right:4px">' + campos.filter((k) => CAMPOS_CORR[k]).map(campo).join('') + '</div>' +
+    '<label>Motivo de la corrección</label><input data-k="__motivo" type="text" placeholder="Ej.: el nombre del cliente estaba mal escrito">', 'Guardar corrección', 'Cancelar');
+  if (!r.ok) return;
+  const cambios = {};
+  campos.forEach((k) => { if (r.datos[k] === undefined) return; const antes = CAMPOS_CORR[k][1] === 'date' ? aISO(c[k]) : String(c[k] == null ? '' : c[k]); if (String(r.datos[k]).trim() !== antes) cambios[k] = String(r.datos[k]).trim(); });
+  if (!Object.keys(cambios).length) { mensaje('info', 'No cambiaste ningún dato.'); return; }
+  if (String(r.datos.__motivo || '').trim().length < 5) { mensaje('error', 'Escribe el motivo de la corrección (al menos 5 letras).'); return; }
+  try { const nuevo = await run('corregirCaso', c.id, cambios, r.datos.__motivo); pintarCaso(nuevo); mensaje('ok', 'Corrección guardada en ' + c.id + '.' + (cambios.bultos && c.etiquetasImpresas ? ' Las etiquetas volvieron a "Por imprimir".' : '')); }
+  catch (err) { mensaje('error', err.message); }
 }
 
 /* ---------- navegación ---------- */
